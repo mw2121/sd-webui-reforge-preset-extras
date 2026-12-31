@@ -145,6 +145,13 @@ class ADetailerTests(unittest.TestCase):
         saved["tabs"][0]["ad_use_checkpoint"] = True
         self.assertDisabled(saved)
 
+    def test_stale_disabled_detector_never_reselects_another_model(self):
+        self.widgets.ad_model.value = "hand.pt"
+        self.saved["tabs"][0].update(ad_tab_enable=False, ad_model="removed.pt")
+        result = self.adapter.restore(self.saved, self.fail)
+        self.assertEqual(result["0.ad_model"], "None")
+        self.assertFalse(result["0.state"]["ad_tab_enable"])
+
     def assertDisabled(self, payload):
         warnings = []
         self.assertEqual(self.adapter.restore(payload, warnings.append), {"enabled": False})
