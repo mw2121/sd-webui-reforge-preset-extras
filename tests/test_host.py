@@ -189,6 +189,52 @@ class NativeEvents(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Unsupported"):
                 self.capture("txt2img", {KEY: value})
 
+    def quick_save(self, name="P"):
+        event = self.host.quickbar.save_btn.event
+        values = {run.inputs[0]: 0 for run in self.runners.values()}
+        return event.run(name, "", "txt2img", *[values.get(c, 832) for c in event.inputs[3:]])
+
+    def test_quick_save_aborts_on_a_transient_read_failure(self):
+        self.bind()
+        h = self.host
+        path = Path(h.presets_path())
+        h.upsert_preset("P", {KEY: {"version": 1, "tabs": {"img2img": {"xyz": {"enabled": False}}}}})
+        before = path.read_bytes()
+        reads = 0
+        real_open = open
+
+        def fail_one_read(filename, mode="r", *args, **kwargs):
+            nonlocal reads
+            if mode == "r" and Path(filename) == path:
+                reads += 1
+                if reads == failed_read:
+                    raise PermissionError("test read failure")
+            return real_open(filename, mode, *args, **kwargs)
+
+        # Native lookup, locked merge, then native conflict check.
+        for failed_read in (1, 2, 3):
+            with self.subTest(failed_read=failed_read), patch("builtins.open", side_effect=fail_one_read):
+                reads = 0
+                status = self.quick_save()[-1]
+                self.assertEqual(path.read_bytes(), before)
+                self.assertIn("preset-status-error", status)
+
+    def test_quick_save_rejects_concurrent_edits_since_initial_lookup(self):
+        self.bind()
+        h = self.host
+        h.upsert_preset("P", {"img2img_denoising_strength": 0.61})
+        capture = h.capture_from_ui
+
+        def edit_during_capture(*args, **kwargs):
+            h.upsert_preset("P", {"img2img_denoising_strength": 0.92})
+            return capture(*args, **kwargs)
+
+        with patch.object(h, "capture_from_ui", edit_during_capture):
+            status = self.quick_save()[-1]
+        self.assertEqual(h.get_preset("P")["img2img_denoising_strength"], 0.92)
+        self.assertIn("preset-status-error", status)
+        self.assertNotIn("preset-status-error", self.quick_save()[-1])
+
     def test_native_apply_and_quick_capture(self):
         self.bind()
         h, q = self.host, self.host.quickbar

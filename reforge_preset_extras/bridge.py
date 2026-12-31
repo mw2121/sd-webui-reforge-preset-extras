@@ -78,6 +78,28 @@ def _capture_inputs(editor, draft, prior):
         yield
 
 
+@contextmanager
+def _track_quick_save(button, snapshot):
+    """Remember the lookup that supplies the host's inherited fields for this click."""
+    click = button.click
+
+    def register(*, fn, **options):
+        @wraps(fn)
+        def run(*args):
+            token = snapshot.set([])
+            try:
+                return fn(*args)
+            finally:
+                snapshot.reset(token)
+        return click(fn=run, **options)
+
+    button.click = register
+    try:
+        yield
+    finally:
+        button.click = click
+
+
 def _discover(host, scripts, demo, gr):
     bindings = {}
     for tab in ("txt2img", "img2img"):
@@ -118,7 +140,9 @@ def install(host, scripts, gr):
     build = ExitStack()
     lifetime.callback(build.close)
     prior = ContextVar("manager_draft", default=None)
+    snapshot = ContextVar("quick_save_snapshot", default=None)
     adapters = {}
+    get_preset = host.get_preset
     normalize = host.normalize_preset
     capture = host.capture_from_ui
     apply = host.apply_preset
@@ -150,16 +174,26 @@ def install(host, scripts, gr):
         marked.tab, marked.patch = tab, patch
         return marked
 
+    @wraps(get_preset)
+    def lookup(name, data_dir=None):
+        preset = get_preset(name, data_dir)
+        reads = snapshot.get()
+        if reads is not None and not reads:
+            reads.append(preset)
+        return preset
+
     @wraps(upsert)
     def saved(name, payload, data_dir=None, **kwargs):
         if not isinstance(payload, _Capture):
             return upsert(name, payload, data_dir, **kwargs)
         with host._preset_write_lock:
-            existing = host.get_preset(name, data_dir) or {}
+            existing = host.load_presets(data_dir=data_dir, strict=True).get(name.strip())
             try:
-                merged = _merge(dict(payload), existing, payload.tab, payload.patch)
+                merged = _merge(dict(payload), existing or {}, payload.tab, payload.patch)
             except ValueError as exc:
                 raise RuntimeError(str(exc)) from exc
+            reads = snapshot.get()
+            kwargs.setdefault("expected", reads[0] if reads else existing)
             return upsert(name, merged, data_dir, **kwargs)
 
     @wraps(apply)
@@ -223,12 +257,13 @@ def install(host, scripts, gr):
                 _form_hooks(build, module, "_dict_to_form", "_form_to_dict")
                 during_bind.enter_context(_capture_inputs(manager, draft, prior))
             if quick is not None:
+                during_bind.enter_context(_track_quick_save(quick.save_btn, snapshot))
                 quick.inline_fields.insert(-1, gr.State({}))
                 _form_hooks(build, vars(host), "_inline_values_from_preset", "_inline_form_to_payload")
             return bind(demo, settings, load_hooks)
 
     bind_controls._preset_extras = True
-    for key, wrapper in (("normalize_preset", normalized), ("capture_from_ui", captured),
+    for key, wrapper in (("get_preset", lookup), ("normalize_preset", normalized), ("capture_from_ui", captured),
                          ("upsert_preset", saved), ("apply_preset", applied), ("bind_demo", bind_controls)):
         _patch(lifetime, vars(host), key, wrapper)
     return lifetime.close
