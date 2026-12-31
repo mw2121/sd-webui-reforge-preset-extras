@@ -3,6 +3,7 @@
 from copy import deepcopy
 
 KEY = "preset_extras"
+MISSING = object()
 
 
 def preserve(source, normalized):
@@ -25,9 +26,14 @@ def _tabs(envelope):
 def combine(previous, tab, captured):
     """Merge one tab. A missing adapter must not erase its saved settings."""
     if not captured:
-        return deepcopy(previous)
-    data = {"version": 1, "tabs": {}} if previous is None else deepcopy(previous)
-    _tabs(data).setdefault(tab, {}).update(deepcopy(captured))
+        return MISSING if previous is MISSING else deepcopy(previous)
+    data = {"version": 1, "tabs": {}} if previous is MISSING else deepcopy(previous)
+    current = _tabs(data).setdefault(tab, {})
+    for name, value in captured.items():
+        if value is None:  # The user switched to an unrelated script.
+            current.pop(name, None)
+        else:
+            current[name] = deepcopy(value)
     return data
 
 
