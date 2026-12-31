@@ -14,7 +14,11 @@ XYZ = "#script_txt2img_xyz_plot_"
 AD = "#script_txt2img_adetailer_"
 SCRIPT = "#txt2img_script_container #script_list"
 SIZES = "1216x832,832x1216"
-PROMPT = "fixture, first pass"
+BASE = ("fixture base", "fixture base negative")
+PASSES = (
+    ("1st", "", "fixture, first pass", "fixture first negative"),
+    ("2nd", "_2nd", "fixture, second pass", "fixture second negative"),
+)
 
 
 def preset(name):
@@ -64,6 +68,44 @@ def check_plot(page, expected=SIZES):
     expect(page.locator(XYZ + "x_values textarea")).to_have_value(expected)
 
 
+def edit_detectors(page, *, clear=False):
+    panel = page.locator(AD + "ad_main_accordion")
+    for label, suffix, prompt, negative in PASSES:
+        tab(panel, label)
+        enabled = page.locator(AD + "ad_tab_enable" + suffix).get_by_role("checkbox")
+        enabled.check()
+        dropdown(page, AD + "ad_model" + suffix, "None" if clear else "fixture.pt")
+        page.locator(AD + "ad_prompt" + suffix + " textarea").fill("different" if clear else prompt)
+        page.locator(AD + "ad_negative_prompt" + suffix + " textarea").fill("edited" if clear else negative)
+        if clear:
+            enabled.uncheck()
+    tab(panel, "1st")
+
+
+def check_detectors(page):
+    for label, suffix, prompt, negative in PASSES:
+        tab(page.locator(AD + "ad_main_accordion"), label)
+        expect(page.locator(AD + "ad_tab_enable" + suffix).get_by_role("checkbox")).to_be_checked()
+        expect(page.locator(AD + "ad_model" + suffix + " input[role=combobox]")).to_have_value("fixture.pt")
+        for field, value in (("ad_prompt", prompt), ("ad_negative_prompt", negative)):
+            textbox = page.locator(AD + field + suffix + " textarea")
+            expect(textbox).to_be_visible()
+            expect(textbox).to_have_value(value)
+
+
+def check_detector_state(page):
+    tab(page, "CI probe")
+    page.locator("#read_ad_state").click()
+    output = page.locator("#ad_state textarea")
+    expect(output).not_to_have_value("")
+    rows = json.loads(output.input_value())
+    assert len(rows) == len(PASSES)
+    for row, (_, _, prompt, negative) in zip(rows, PASSES):
+        assert row["enabled"] and row["ui"] and row["model"] == "fixture.pt"
+        assert row["prompts"] == [prompt, negative]
+        assert row["resolved"] == [[prompt], [negative]]
+
+
 def check_bindings(page):
     config = page.request.get(ORIGIN + "/config").json()
     for element in ("presets_editor_capture_t2i", "presets_editor_save", "reforge_preset_save"):
@@ -77,6 +119,8 @@ def check_bindings(page):
 def exercise(browser):
     a, b = session(browser), session(browser)
     check_bindings(a)
+    a.locator("#txt2img_prompt textarea").fill(BASE[0])
+    a.locator("#txt2img_neg_prompt textarea").fill(BASE[1])
     enabled = a.locator(AD + "ad_main_accordion-visible-checkbox")
     # In reForge the visible checkbox can enable a pass without expanding its panel.
     enabled.check()
@@ -84,8 +128,7 @@ def exercise(browser):
     if "open" not in header.get_attribute("class").split():
         header.click()
     expect(enabled).to_be_checked()
-    dropdown(a, AD + "ad_model", "fixture.pt")
-    a.locator(AD + "ad_prompt textarea").fill(PROMPT)
+    edit_detectors(a)
     dropdown(a, SCRIPT, "X/Y/Z plot")
     dropdown(a, XYZ + "x_type", "Sampler")
     expect(a.locator(XYZ + "x_values textarea")).not_to_be_visible()
@@ -98,15 +141,18 @@ def exercise(browser):
     full = preset("Portrait")
     data = full["tabs"]["txt2img"]
     assert full["version"] == 1 and data["xyz"] == {"enabled": True, "x_values": SIZES}
-    assert data["adetailer"]["enabled"] and data["adetailer"]["tabs"][0]["ad_prompt"] == PROMPT
+    assert data["adetailer"]["enabled"]
+    for i, (_, _, prompt, negative) in enumerate(PASSES):
+        saved = data["adetailer"]["tabs"][i]
+        assert saved["ad_tab_enable"] and saved["ad_model"] == "fixture.pt"
+        assert (saved["ad_prompt"], saved["ad_negative_prompt"]) == (prompt, negative)
     assert not preset("Blank")["tabs"]["txt2img"]["adetailer"]["enabled"]
     save(a, "Manager copy")
     assert preset("Manager copy") == full
     print("PASS manager capture, session isolation, save and save as")
 
     tab(a, re.compile("^txt2(media|img)$", re.I))
-    a.locator(AD + "ad_prompt textarea").fill("different")
-    dropdown(a, AD + "ad_model", "None")
+    edit_detectors(a, clear=True)
     enabled.uncheck()
     dropdown(a, XYZ + "x_type", "Sampler")
     expect(a.locator(XYZ + "x_values textarea")).not_to_be_visible()
@@ -117,20 +163,23 @@ def exercise(browser):
     expect(a.locator("#reforge_preset_status")).to_contain_text("Saved 'Disabled'")
     off = preset("Disabled")["tabs"]["txt2img"]
     assert not off["adetailer"]["enabled"] and not off["xyz"]["enabled"]
+    edited = off["adetailer"]["tabs"][1]
+    assert not edited["ad_tab_enable"] and edited["ad_model"] == "None"
+    assert (edited["ad_prompt"], edited["ad_negative_prompt"]) == ("different", "edited")
     a.locator("#reforge_preset_inline_close").click()
     dropdown(a, "#reforge_preset_select", "Portrait")
     check_plot(a)
     expect(enabled).to_be_checked()
+    expect(a.locator("#txt2img_prompt textarea")).to_have_value(BASE[0])
+    expect(a.locator("#txt2img_neg_prompt textarea")).to_have_value(BASE[1])
+    # Read native State before interacting with either ADetailer tab.
+    check_detector_state(a)
+    tab(a, re.compile("^txt2(media|img)$", re.I))
     if "open" not in header.get_attribute("class").split():
         header.click()
-    expect(a.locator(AD + "ad_prompt textarea")).to_have_value(PROMPT)
-    expect(a.locator(AD + "ad_model input[role=combobox]")).to_have_value("fixture.pt")
-    tab(a, "CI probe")
-    a.locator("#read_ad_state").click()
-    expect(a.locator("#ad_state textarea")).to_have_value(f"fixture.pt|{PROMPT}|True")
-    print("PASS quick save, quick apply, XYZ and ADetailer session state")
+    check_detectors(a)
+    print("PASS quick save, quick apply, XYZ and both ADetailer prompt pairs in UI, State and get_prompt")
 
-    tab(a, re.compile("^txt2(media|img)$", re.I))
     a.locator("#reforge_preset_edit_btn").click()
     name = a.locator("#reforge_preset_inline_name").get_by_role("textbox")
     expect(name).to_have_value("Portrait")
@@ -162,9 +211,7 @@ def exercise(browser):
     dropdown(a, "#reforge_preset_select", "Comma")
     check_plot(a, "1216x832,")
     expect(enabled).to_be_checked()
-    tab(a, "CI probe")
-    a.locator("#read_ad_state").click()
-    expect(a.locator("#ad_state textarea")).to_have_value(f"fixture.pt|{PROMPT}|True")
+    check_detector_state(a)
     print("PASS native UI reload, single bindings, exact trailing comma and restored state")
 
 
