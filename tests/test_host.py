@@ -235,6 +235,17 @@ class NativeEvents(unittest.TestCase):
         self.assertIn("preset-status-error", status)
         self.assertNotIn("preset-status-error", self.quick_save()[-1])
 
+    def test_manager_save_preserves_destination_when_binding_is_inactive(self):
+        h, e = self.host, self.host.editor
+        e.clear_btn.event.outputs = []
+        self.bind()
+        extras = {"version": 7, "unrecognized": True}
+        h.upsert_preset("P", {"width": 832, KEY: extras})
+        draft = e.select.event.run("P")
+        fields = h._field_values(draft[:-2])
+        e.save_btn.event.run("P", draft[-1], "", *fields)
+        self.assertEqual(h.get_preset("P").get(KEY), extras)
+
     def test_native_apply_and_quick_capture(self):
         self.bind()
         h, q = self.host, self.host.quickbar

@@ -142,6 +142,7 @@ def install(host, scripts, gr):
     prior = ContextVar("manager_draft", default=None)
     snapshot = ContextVar("quick_save_snapshot", default=None)
     adapters = {}
+    inactive = False
     get_preset = host.get_preset
     normalize = host.normalize_preset
     capture = host.capture_from_ui
@@ -184,14 +185,18 @@ def install(host, scripts, gr):
 
     @wraps(upsert)
     def saved(name, payload, data_dir=None, **kwargs):
-        if not isinstance(payload, _Capture):
+        if not inactive and not isinstance(payload, _Capture):
             return upsert(name, payload, data_dir, **kwargs)
         with host._preset_write_lock:
             existing = host.load_presets(data_dir=data_dir, strict=True).get(name.strip())
-            try:
-                merged = _merge(dict(payload), existing or {}, payload.tab, payload.patch)
-            except ValueError as exc:
-                raise RuntimeError(str(exc)) from exc
+            if inactive:
+                # Native editor forms cannot represent extras on an unknown layout.
+                merged = preserve(existing, dict(payload))
+            else:
+                try:
+                    merged = _merge(dict(payload), existing or {}, payload.tab, payload.patch)
+                except ValueError as exc:
+                    raise RuntimeError(str(exc)) from exc
             reads = snapshot.get()
             kwargs.setdefault("expected", reads[0] if reads else existing)
             return upsert(name, merged, data_dir, **kwargs)
@@ -221,8 +226,10 @@ def install(host, scripts, gr):
 
     @wraps(bind)
     def bind_controls(demo, settings, load_hooks=None):
+        nonlocal inactive
         build.close()
         adapters.clear()
+        inactive = True
         manager = host.editor
         quick = host.quickbar
         try:
@@ -243,6 +250,7 @@ def install(host, scripts, gr):
             gr.Warning(f"Preset Extras inactive: {exc}")
             return bind(demo, settings, load_hooks)
 
+        inactive = False
         adapters.update(bindings)
         for tab, integrations in adapters.items():
             for name, adapter in integrations.items():
