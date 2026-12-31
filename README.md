@@ -42,12 +42,15 @@ For a second profile that uses only the base resolution, choose **Script → Non
 | Generation tabs | txt2img and img2img keep separate extras. Capture each tab you want to restore and include it in the preset targets. The native editor still shares core settings such as width. |
 | Older presets | A preset without extra fields leaves the current script and detector controls alone. To turn them off explicitly, capture a preset with Script set to None and ADetailer disabled. |
 
-The extension preserves a trailing comma such as `1216x832,` exactly. reForge treats that as a second empty size and falls back to the base dimensions. Listing both sizes explicitly avoids an invalid-size warning.
+The extension accepts quoted CSV fields and multiple rows, and preserves the original Size text. A trailing comma such as `1216x832,` adds an empty cell that reForge renders at the base dimensions. Listing both sizes explicitly avoids an invalid-size warning.
 
 ## Troubleshooting and removal
 
 - **No extra settings appear.** Use **Capture from txt2img** or **Save from tab** first. Look for `preset_extras` in **Stored preset JSON**. Confirm that your generation tab is targeted and both extensions are enabled. Check the launch console for compatibility warnings.
-- **A detector is missing.** If ADetailer is absent, its saved settings remain in the preset. If an enabled detector or required override cannot be restored, check the warning, install or select a valid model, and recapture. Review the saved number of passes under **Settings → ADetailer → Max Tabs**.
+- **A detector is missing.** If ADetailer is absent, its saved settings remain in the preset. An unavailable model or override needed by an active pass disables ADetailer for that apply. Restore the model and reapply before recapturing.
+- **You reduced Max Tabs.** Capturing into the selected preset or using **Save from tab** keeps the hidden passes. If a hidden pass needs to run, increase **Settings → ADetailer → Max Tabs**, restart and reapply. To retire a pass, show it again, disable its checkbox and recapture. To start fresh, use **Clear fields** and capture under a new name.
+- **Save reports an error or conflict.** Back up the file, check that reForge can read it, then refresh and review the latest preset before retrying. If the console reports an incompatible editor layout, existing extras are preserved on updates but capture and apply are unavailable.
+- **Checking a second pass.** Compare the detector and both prompt fields in **Stored preset JSON** with the corresponding second-pass entries in PNG Info. Empty prompt fields, `[PROMPT]` and empty `[SEP]` sections can reuse the main text. Selected styles and the input image can also influence inpainting.
 - **Moving from a prompt-based workaround.** Remove any embedded generation-parameter line from the positive prefix and put the negative tags in the negative prefix. Check both fields after capture and before saving.
 - **Updating or removing.** Back up `presets.json` first. Use **Extensions → Installed** to update or disable, then restart. **Saving any preset with Preset Extras disabled can strip the extra data from every preset** because stock reForge rewrites its file using recognized fields only. Restore a backup with the WebUI stopped and the extension re-enabled.
 
