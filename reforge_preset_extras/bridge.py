@@ -14,10 +14,18 @@ class _Capture(dict):
 
 def _patch(stack, namespace, key, replacement):
     original = namespace[key]
-    namespace[key] = replacement
+
+    @wraps(original)
+    def dispatch(*args, **kwargs):
+        return replacement(*args, **kwargs)
+
+    namespace[key] = dispatch
 
     def restore():
-        if namespace.get(key) is replacement:
+        # A later extension may still call dispatch through its own wrapper.
+        nonlocal replacement
+        replacement = original
+        if namespace.get(key) is dispatch:
             namespace[key] = original
 
     stack.callback(restore)
@@ -133,10 +141,17 @@ def _merge(result, previous, tab, patch):
 
 def install(host, scripts, gr):
     """Install once per script load. The returned cleanup only removes owned hooks."""
-    if getattr(host.bind_demo, "_preset_extras", False):
+    if getattr(host, "_preset_extras_installation", None) is not None:
         return lambda: None
 
     lifetime = ExitStack()
+    owner = object()
+
+    def release():
+        if getattr(host, "_preset_extras_installation", None) is owner:
+            del host._preset_extras_installation
+
+    lifetime.callback(release)
     build = ExitStack()
     lifetime.callback(build.close)
     prior = ContextVar("manager_draft", default=None)
@@ -270,7 +285,7 @@ def install(host, scripts, gr):
                 _form_hooks(build, vars(host), "_inline_values_from_preset", "_inline_form_to_payload")
             return bind(demo, settings, load_hooks)
 
-    bind_controls._preset_extras = True
+    host._preset_extras_installation = owner
     for key, wrapper in (("get_preset", lookup), ("normalize_preset", normalized), ("capture_from_ui", captured),
                          ("upsert_preset", saved), ("apply_preset", applied), ("bind_demo", bind_controls)):
         _patch(lifetime, vars(host), key, wrapper)

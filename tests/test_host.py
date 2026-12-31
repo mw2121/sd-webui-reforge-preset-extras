@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+from functools import wraps
 from pathlib import Path
 from types import ModuleType, SimpleNamespace as NS
 from unittest.mock import patch
@@ -245,6 +246,33 @@ class NativeEvents(unittest.TestCase):
         fields = h._field_values(draft[:-2])
         e.save_btn.event.run("P", draft[-1], "", *fields)
         self.assertEqual(h.get_preset("P").get(KEY), extras)
+
+    def test_reinstall_survives_a_foreign_wrapper_retaining_the_old_hook(self):
+        h = self.host
+        original_count = len(h.editor.form_fields)
+        extras = {"version": 1, "tabs": {"txt2img": {"xyz": {"enabled": False}}}}
+        h.upsert_preset("P", {KEY: extras})
+        calls = []
+        previous = h.bind_demo
+
+        @wraps(previous)
+        def foreign(*args, **kwargs):
+            calls.append("foreign")
+            return previous(*args, **kwargs)
+
+        h.bind_demo = foreign
+        self.remove()
+        cleanup = bridge.install(h, sys.modules["modules"].scripts, self.gr)
+        self.addCleanup(cleanup)
+        self.remove()  # A stale cleanup must not remove the new installation.
+        self.bind()
+        h.upsert_preset("Other", {"width": 1024})
+        self.assertEqual(h.get_preset("P").get(KEY), extras)
+        self.assertEqual(calls, ["foreign"])
+        self.assertEqual(len(h.editor.form_fields), original_count + 1)
+        self.assertFalse(self.warnings)
+        cleanup()
+        self.assertIs(h.bind_demo, foreign)
 
     def test_native_apply_and_quick_capture(self):
         self.bind()
