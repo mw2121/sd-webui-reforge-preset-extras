@@ -60,7 +60,7 @@ def read_module(root, path):
 @unittest.skipUnless(ROOT, "Set REFORGE_ROOT to an isolated reForge source checkout")
 class NativeEvents(unittest.TestCase):
     def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
+        tmp = tempfile.TemporaryDirectory(dir=Path.cwd())
         self.addCleanup(tmp.cleanup)
         self.warnings = []
         self.demo = NS(blocks={}, fns={})
@@ -115,7 +115,7 @@ class NativeEvents(unittest.TestCase):
                     "inline_clear_hires_btn inline_clear_prompts_btn baseline").split():
             setattr(q, key, self.widget())
         q.inline_sigma_comps = []
-        q.extra_fields = {}
+        q.extra_fields = {key: self.widget() for key in (*h.INLINE_EXTRA_FIELDS, *h.HR_DYNAMIC_KEYS)}
         q.inline_fields = [self.widget() for _ in h._inline_values_from_preset({})]
         self.original = h.normalize_preset
         self.remove = bridge.install(h, modules.scripts, self.gr)
@@ -133,7 +133,7 @@ class NativeEvents(unittest.TestCase):
             values[runner.inputs[0]] = 1
             fields = runner.script("X/Y/Z plot").infotext_fields
             values.update({comp: v for (comp, _), v in zip(fields, [1, sizes, 0, 0], strict=True)})
-        return event.run([], *[values[c] for c in event.inputs[1:-1]], old)
+        return event.run(self.host.PRESET_TAB_UI_CHOICES, *[values[c] for c in event.inputs[1:-1]], old)
 
     def test_real_manager_drafts_persist_only_on_save(self):
         self.bind()
@@ -160,8 +160,34 @@ class NativeEvents(unittest.TestCase):
         video = self.capture("video", vals[-1])
         e.save_btn.event.run("P", draft[-1], "", *h._field_values(video[:len(e.form_fields)]))
         self.assertEqual(h.get_preset("P")[KEY]["tabs"], tabs)
+        h.upsert_preset("P", dict(h.get_preset("P"), width=1024))
         with self.assertRaisesRegex(ValueError, "changed"):
             e.save_btn.event.run("P", draft[-1], "", *vals)
+
+    def test_recapture_does_not_keep_a_stale_plot(self):
+        self.bind()
+        h, editor = self.host, self.host.editor
+        draft = self.capture("txt2img")
+        fields = h._field_values(draft[:len(editor.form_fields)])
+        editor.new_btn.event.run("Example", *fields)
+        self.assertTrue(h.get_preset("Example")[KEY]["tabs"]["txt2img"]["xyz"]["enabled"])
+        baseline = editor.select.event.run("Example")[-1]
+        self.runners["txt2img"].inputs[0].choices[1] = "Unrelated"
+        result = self.capture("txt2img", fields[-1])
+        editor.save_btn.event.run("Example", baseline, "", *h._field_values(result[:len(fields)]))
+        self.assertNotIn("xyz", h.get_preset("Example")[KEY]["tabs"]["txt2img"])
+        apply = h.apply_preset("Example", apply_opts=False, current_prompts={})
+        self.assertEqual(apply["tab_updates"]["txt2img"], {"width": 832})
+
+    def test_opaque_preservation_and_recapture_rejection(self):
+        self.bind()
+        h = self.host
+        for value in (None, {"version": 9, "__type__": "update", "value": 10}):
+            h.upsert_preset("Unknown", {KEY: value})
+            h.upsert_preset("Neighbor", {"width": 800})
+            self.assertEqual(h.get_preset("Unknown")[KEY], value)
+            with self.assertRaisesRegex(ValueError, "Unsupported"):
+                self.capture("txt2img", {KEY: value})
 
     def test_native_apply_and_quick_capture(self):
         self.bind()
