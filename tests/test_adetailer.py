@@ -152,6 +152,28 @@ class ADetailerTests(unittest.TestCase):
         self.assertEqual(result["0.ad_model"], "None")
         self.assertFalse(result["0.state"]["ad_tab_enable"])
 
+    def test_none_detector_skips_stale_override(self):
+        second = Box(stateful=True, value={})
+        self.script.controls.append(second)
+        self.ui._TAB_STATES.append((second, controls()[1]))
+        adapter = discover(self.runner)
+        unused = dict(self.saved["tabs"][0], ad_model="None", ad_use_checkpoint=True, ad_checkpoint="gone")
+        self.saved["tabs"].append(unused)
+        restored = adapter.restore(self.saved, self.fail)
+        self.assertTrue(restored["enabled"])
+        self.assertEqual(restored["0.state"]["ad_model"], "face.pt")
+        self.assertEqual(restored["1.state"]["ad_model"], "None")
+        self.assertEqual(restored["1.ad_checkpoint"], "base")
+
+    def test_hidden_pass_only_blocks_a_running_detector(self):
+        hidden = dict(self.saved["tabs"][0], ad_model="None")
+        self.saved["tabs"].append(hidden)
+        self.assertTrue(self.adapter.restore(self.saved, self.fail)["enabled"])
+        hidden["ad_model"] = "hand.pt"
+        self.assertDisabled(self.saved)
+        self.saved["enabled"] = False
+        self.assertFalse(self.adapter.restore(self.saved, self.fail)["enabled"])
+
     def assertDisabled(self, payload):
         warnings = []
         self.assertEqual(self.adapter.restore(payload, warnings.append), {"enabled": False})

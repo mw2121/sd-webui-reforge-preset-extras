@@ -101,11 +101,12 @@ class _Adapter:
         for i, tab in enumerate(payload["tabs"]):
             if not isinstance(tab, dict) or tab.keys() != self.tabs[0].keys():
                 raise ValueError(f"Incompatible fields on ADetailer tab {i + 1}")
+            # ADetailerArgs.need_skip() also skips a checked tab without a detector.
+            active = payload["enabled"] and tab["ad_tab_enable"] is not False and tab["ad_model"] != "None"
             if i >= len(self.tabs):
-                if tab["ad_tab_enable"] is not False:
+                if active:
                     raise ValueError(f"Missing ADetailer tab {i + 1}")
                 continue
-            active = payload["enabled"] and tab["ad_tab_enable"]
             tabs.append({
                 name: _validate(name, widget, tab, active)
                 for name, widget in self.tabs[i].items()
