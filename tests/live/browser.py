@@ -57,15 +57,26 @@ def save(page, name):
     expect(page.locator("#presets_editor_status")).to_contain_text(f"Saved preset '{name}'")
 
 
-def check_plot(page):
+def check_plot(page, expected=SIZES):
     expect(page.locator(SCRIPT + " input[role=combobox]")).to_have_value("X/Y/Z plot")
     expect(page.locator(XYZ + "x_type input[role=combobox]")).to_have_value("Size")
     expect(page.locator(XYZ + "x_values textarea")).to_be_visible()
-    expect(page.locator(XYZ + "x_values textarea")).to_have_value(SIZES)
+    expect(page.locator(XYZ + "x_values textarea")).to_have_value(expected)
+
+
+def check_bindings(page):
+    config = page.request.get(ORIGIN + "/config").json()
+    for element in ("presets_editor_capture_t2i", "presets_editor_save", "reforge_preset_save"):
+        ids = [c["id"] for c in config["components"] if c["props"].get("elem_id") == element]
+        assert len(ids) == 1, (element, ids)
+        calls = [d for d in config["dependencies"] if [ids[0], "click"] in d["targets"]
+                 and d["backend_fn"]]
+        assert len(calls) == 1, (element, len(calls))
 
 
 def exercise(browser):
     a, b = session(browser), session(browser)
+    check_bindings(a)
     enabled = a.locator(AD + "ad_main_accordion-visible-checkbox")
     enabled.check()
     dropdown(a, AD + "ad_model", "fixture.pt")
@@ -90,8 +101,8 @@ def exercise(browser):
     a.locator(AD + "ad_prompt textarea").fill("different")
     dropdown(a, AD + "ad_model", "None")
     enabled.uncheck()
-    dropdown(a, XYZ + "x_type", "Seed")
-    a.locator(XYZ + "x_values textarea").fill("42")
+    dropdown(a, XYZ + "x_type", "Sampler")
+    expect(a.locator(XYZ + "x_values textarea")).not_to_be_visible()
     dropdown(a, SCRIPT, "None")
     a.locator("#reforge_preset_edit_btn").click()
     a.locator("#reforge_preset_save_name textarea").fill("Disabled")
@@ -110,6 +121,7 @@ def exercise(browser):
     expect(a.locator("#ad_state textarea")).to_have_value(f"fixture.pt|{PROMPT}|True")
     print("PASS quick save, quick apply, XYZ and ADetailer session state")
 
+    tab(a, re.compile("^txt2(media|img)$", re.I))
     a.locator("#reforge_preset_edit_btn").click()
     name = a.locator("#reforge_preset_inline_name textarea")
     expect(name).to_have_value("Portrait")
@@ -126,6 +138,25 @@ def exercise(browser):
     expect(enabled).not_to_be_checked()
     expect(a.locator(SCRIPT + " input[role=combobox]")).to_have_value("None")
     print("PASS inline save as, manager apply and explicit off")
+
+    dropdown(a, "#reforge_preset_select", "Portrait")
+    check_plot(a)
+    a.locator(XYZ + "x_values textarea").fill("1216x832,")
+    capture(a)
+    save(a, "Comma")
+    tab(a, "Settings")
+    with a.expect_navigation(wait_until="domcontentloaded", timeout=120000):
+        a.locator("#settings_restart_gradio").click()
+    a.wait_for_function("window.opts != null")
+    tab(a, re.compile("^txt2(media|img)$", re.I))
+    check_bindings(a)
+    dropdown(a, "#reforge_preset_select", "Comma")
+    check_plot(a, "1216x832,")
+    expect(enabled).to_be_checked()
+    tab(a, "CI probe")
+    a.locator("#read_ad_state").click()
+    expect(a.locator("#ad_state textarea")).to_have_value(f"fixture.pt|{PROMPT}|True")
+    print("PASS native UI reload, single bindings, exact trailing comma and restored state")
 
 
 def without_adetailer(browser):
