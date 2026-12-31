@@ -28,7 +28,7 @@ def discover(runner):
         names = ui.ALL_ARGS.attrs
         if not tabs or not {"ad_tab_enable", "ad_model", _GUIDANCE}.issubset(names):
             raise ValueError("Missing ADetailer controls")
-        return _Adapter(enable, skip, tabs, names)
+        return _Adapter(enable, skip, tabs, names, getattr(script, "get_module_settings", None))
     except (KeyError, AttributeError, TypeError, ValueError) as exc:
         raise ValueError("Unsupported ADetailer-reForge controls") from exc
 
@@ -37,7 +37,28 @@ def _number(value):
     return type(value) is int or (type(value) is float and math.isfinite(value))
 
 
-def _validate(name, widget, tab, active):
+def _unused_choice(name, tab, module_settings):
+    if name in _SWITCHES and tab.get(_SWITCHES[name]) is False:
+        return True
+    if name == "ad_controlnet_module":
+        return tab.get("ad_controlnet_model") in ("None", "Passthrough")
+    if name == "ad_modules" and tab.get("ad_use_modules") is True:
+        return tab.get("ad_use_checkpoint") is False
+    if name != "ad_vae" or not callable(module_settings):
+        return False
+
+    # ADetailer classifies encoder and VAE names at runtime. A module VAE wins.
+    modules = tab.get("ad_modules")
+    return (
+        tab.get("ad_use_checkpoint") is True
+        and tab.get("ad_use_modules") is True
+        and isinstance(modules, list)
+        and all(isinstance(x, str) for x in modules)
+        and module_settings(modules).get("sd_vae", "Automatic") != "Automatic"
+    )
+
+
+def _validate(name, widget, tab, active, module_settings):
     value = tab[name]
     default = widget.value
     if name == _GUIDANCE:
@@ -52,7 +73,7 @@ def _validate(name, widget, tab, active):
             if all(x in choices for x in items):
                 return deepcopy(value)
         # An unused override can refer to a model removed since capture.
-        if not active or (name in _SWITCHES and tab.get(_SWITCHES[name]) is False):
+        if not active or _unused_choice(name, tab, module_settings):
             return "None" if name == "ad_model" else deepcopy(default)
     elif type(default) is bool and type(value) is bool:
         return value
@@ -66,7 +87,8 @@ def _validate(name, widget, tab, active):
 
 
 class _Adapter:
-    def __init__(self, enable, skip, tabs, names):
+    def __init__(self, enable, skip, tabs, names, module_settings):
+        self.module_settings = module_settings
         self.components = {"enabled": enable, "skip_img2img": skip}
         self.tabs = []
         for i, (state, widgets) in enumerate(tabs):
@@ -108,7 +130,7 @@ class _Adapter:
                     raise ValueError(f"Missing ADetailer tab {i + 1}")
                 continue
             tabs.append({
-                name: _validate(name, widget, tab, active)
+                name: _validate(name, widget, tab, active, self.module_settings)
                 for name, widget in self.tabs[i].items()
             })
         return {**payload, "tabs": tabs}

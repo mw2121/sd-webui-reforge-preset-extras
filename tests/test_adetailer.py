@@ -174,6 +174,55 @@ class ADetailerTests(unittest.TestCase):
         self.saved["enabled"] = False
         self.assertFalse(self.adapter.restore(self.saved, self.fail)["enabled"])
 
+    def _extend_controls(self, **widgets):
+        vars(self.widgets).update(widgets)
+        self.ui.ALL_ARGS.attrs = (*self.names, *widgets)
+        self.adapter = discover(self.runner)
+
+    def test_modules_require_checkpoint_override(self):
+        self._extend_controls(ad_use_modules=Box(value=False))
+        self.saved["tabs"][0].update(ad_use_modules=True, ad_modules=["removed"])
+        result = self.adapter.restore(self.saved, self.fail)
+        self.assertTrue(result["enabled"])
+        self.assertEqual(result["0.state"]["ad_modules"], [])
+        self.saved["tabs"][0]["ad_use_checkpoint"] = True
+        self.assertDisabled(self.saved)
+
+    def test_controlnet_module_only_matters_for_a_selected_model(self):
+        self._extend_controls(
+            ad_controlnet_model=Box(value="None", choices=["None", "Passthrough", "depth"]),
+            ad_controlnet_module=Box(value="None", choices=["None", "depth-preprocessor"]),
+        )
+        tab = self.saved["tabs"][0]
+        tab["ad_controlnet_module"] = "gone"
+        for model in ("None", "Passthrough"):
+            tab["ad_controlnet_model"] = model
+            result = self.adapter.restore(self.saved, self.fail)
+            self.assertTrue(result["enabled"])
+            self.assertEqual(result["0.state"]["ad_controlnet_model"], model)
+            self.assertEqual(result["0.ad_controlnet_module"], "None")
+        tab["ad_controlnet_model"] = "depth"
+        self.assertDisabled(self.saved)
+        tab.update(ad_controlnet_model="removed", ad_controlnet_module="None")
+        self.assertDisabled(self.saved)
+
+    def test_active_module_vae_takes_priority_over_separate_vae(self):
+        # The native classifier gives encoder labels priority over VAE labels.
+        self.script.get_module_settings = lambda names: {"sd_vae": "vae" if "vae" in names else "Automatic"}
+        self._extend_controls(
+            ad_use_modules=Box(value=False),
+            ad_use_vae=Box(value=False),
+            ad_vae=Box(value="Automatic", choices=["Automatic", "vae", "text"]),
+        )
+        tab = self.saved["tabs"][0]
+        tab.update(ad_use_checkpoint=True, ad_use_modules=True, ad_use_vae=True, ad_vae="gone")
+        result = self.adapter.restore(self.saved, self.fail)
+        self.assertEqual(result["0.state"]["ad_vae"], "Automatic")
+        self.assertEqual(result["0.state"]["ad_modules"], ["vae"])
+        for changes in ({"ad_modules": ["text"]}, {"ad_use_modules": False},
+                        {"ad_use_checkpoint": False}, {"ad_modules": [["vae"]]}):
+            self.assertDisabled({**self.saved, "tabs": [{**tab, **changes}]})
+
     def assertDisabled(self, payload):
         warnings = []
         self.assertEqual(self.adapter.restore(payload, warnings.append), {"enabled": False})
