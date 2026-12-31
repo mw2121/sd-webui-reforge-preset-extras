@@ -24,7 +24,7 @@ def preset(name):
 def dropdown(page, selector, value):
     field = page.locator(selector + ' input[role="combobox"]')
     field.click()
-    page.get_by_role("option", name=re.compile(r"^(?:✓\s*)?" + re.escape(value) + "$")).click()
+    page.get_by_role("option", name=value, exact=True).click()
     expect(field).to_have_value(value)
 
 
