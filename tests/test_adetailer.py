@@ -135,6 +135,16 @@ class ADetailerTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.adapter.capture(self.live)
 
+    def test_no_checkpoint_installed(self):
+        widget = self.widgets.ad_checkpoint
+        widget.choices = []
+        widget.value = None
+        self.live["0.ad_checkpoint"] = None
+        saved = self.adapter.capture(self.live)
+        self.assertIsNone(self.adapter.restore(saved, self.fail)["0.ad_checkpoint"])
+        saved["tabs"][0]["ad_use_checkpoint"] = True
+        self.assertDisabled(saved)
+
     def assertDisabled(self, payload):
         warnings = []
         self.assertEqual(self.adapter.restore(payload, warnings.append), {"enabled": False})
