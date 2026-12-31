@@ -197,10 +197,18 @@ class NativeEvents(unittest.TestCase):
         return event.run(name, "", "txt2img", *[values.get(c, 832) for c in event.inputs[3:]])
 
     def test_quick_save_aborts_on_a_transient_read_failure(self):
+        self.check_failed_reads()
+
+    def test_quick_save_keeps_native_fields_on_read_failure_in_fallback(self):
+        self.host.editor.clear_btn.event.outputs = []
+        self.check_failed_reads()
+
+    def check_failed_reads(self):
         self.bind()
         h = self.host
         path = Path(h.presets_path())
-        h.upsert_preset("P", {KEY: {"version": 1, "tabs": {"img2img": {"xyz": {"enabled": False}}}}})
+        h.upsert_preset("P", {"target_tabs": ["img2img"], "img2img_denoising_strength": 0.66,
+                              KEY: {"version": 1, "tabs": {"img2img": {"xyz": {"enabled": False}}}}})
         before = path.read_bytes()
         reads = 0
         real_open = open
@@ -222,6 +230,13 @@ class NativeEvents(unittest.TestCase):
                 self.assertIn("preset-status-error", status)
 
     def test_quick_save_rejects_concurrent_edits_since_initial_lookup(self):
+        self.check_concurrent_edits()
+
+    def test_quick_save_rejects_concurrent_edits_in_fallback(self):
+        self.host.editor.clear_btn.event.outputs = []
+        self.check_concurrent_edits()
+
+    def check_concurrent_edits(self):
         self.bind()
         h = self.host
         h.upsert_preset("P", {"img2img_denoising_strength": 0.61})

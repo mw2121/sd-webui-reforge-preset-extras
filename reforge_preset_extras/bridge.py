@@ -241,6 +241,14 @@ def install(host, scripts, gr):
 
     @wraps(bind)
     def bind_controls(demo, settings, load_hooks=None):
+        # Quick Save remains available even if the editor layout is incompatible.
+        button = getattr(host.quickbar, "save_btn", None)
+        with ExitStack() as registration:
+            if host._in_demo(demo, button) and callable(getattr(button, "click", None)):
+                registration.enter_context(_track_quick_save(button, snapshot))
+            return bind_editors(demo, settings, load_hooks)
+
+    def bind_editors(demo, settings, load_hooks):
         nonlocal inactive
         build.close()
         adapters.clear()
@@ -280,7 +288,6 @@ def install(host, scripts, gr):
                 _form_hooks(build, module, "_dict_to_form", "_form_to_dict")
                 during_bind.enter_context(_capture_inputs(manager, draft, prior))
             if quick is not None:
-                during_bind.enter_context(_track_quick_save(quick.save_btn, snapshot))
                 quick.inline_fields.insert(-1, gr.State({}))
                 _form_hooks(build, vars(host), "_inline_values_from_preset", "_inline_form_to_payload")
             return bind(demo, settings, load_hooks)
