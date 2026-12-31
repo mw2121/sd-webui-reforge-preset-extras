@@ -42,6 +42,12 @@ class SizePlotTests(unittest.TestCase):
                 "y_type": "Nothing", "z_type": "Nothing",
             })
 
+    def test_quoted_multiline_size_csv_round_trips_verbatim(self):
+        text = '"1216x832", "832 x 1216"\r\n"1024x1024",'
+        payload = self.plot.capture(dict(self.inputs, x_values=text))
+        self.assertEqual(payload["x_values"], text)
+        self.assertEqual(self.plot.restore(payload, self.fail)["x_values"], text)
+
     def test_off_is_explicit_and_other_scripts_are_not_captured(self):
         self.assertEqual(self.plot.capture({"script": 0}), {"enabled": False})
         self.assertEqual(self.plot.restore({"enabled": False}, self.fail), {"script": "None"})
@@ -54,7 +60,8 @@ class SizePlotTests(unittest.TestCase):
                 self.plot.capture(dict(self.inputs, **change))
 
     def test_bad_sizes_are_rejected_on_both_paths(self):
-        for text in ("", ",", "0x832", "1216x-1", "512x512,,", "512x512,abc", ["1x2"]):
+        for text in ("", ",", "0x832", "1216x-1", "512x512,,", "512x512,abc", ["1x2"],
+                     '512x512,"",832x1216', "512x512\r1024x1024"):
             with self.subTest(text=text):
                 with self.assertRaises(ValueError):
                     self.plot.capture(dict(self.inputs, x_values=text))

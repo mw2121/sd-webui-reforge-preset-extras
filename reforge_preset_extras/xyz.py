@@ -1,7 +1,9 @@
 """Native reForge X/Y/Z Size profiles, without storing script or option indices."""
 
+import csv
 import re
 from dataclasses import dataclass
+from io import StringIO
 
 TITLE = "X/Y/Z plot"
 AXES = {"x_type": "Size", "y_type": "Nothing", "z_type": "Nothing"}
@@ -16,10 +18,16 @@ def _choices(component):
 
 def _sizes(text):
     if isinstance(text, str):
+        try:
+            rows = csv.reader(StringIO(text), skipinitialspace=True)
+            cells = [cell.strip() for row in rows for cell in row]
+        except csv.Error as exc:
+            raise ValueError("Invalid X/Y/Z size CSV.") from exc
         # A trailing comma makes reForge use the base size in the last cell.
-        cells = text.strip().removesuffix(",").split(",")
-        if all(SIZE.fullmatch(cell.strip()) and all(int(n) > 0 for n in cell.split("x"))
-               for cell in cells):
+        if text.rstrip().endswith(",") and cells and not cells[-1]:
+            cells.pop()
+        if cells and all(SIZE.fullmatch(cell) and all(int(n) > 0 for n in cell.split("x"))
+                         for cell in cells):
             return text
     raise ValueError("X values must be comma-separated sizes such as 1216x832,832x1216.")
 
