@@ -52,7 +52,7 @@ def capture(page):
 
 
 def save(page, name):
-    page.locator("#presets_editor_name textarea").fill(name)
+    page.locator("#presets_editor_name").get_by_role("textbox").fill(name)
     page.locator("#presets_editor_save").click()
     expect(page.locator("#presets_editor_status")).to_contain_text(f"Saved preset '{name}'")
 
@@ -112,7 +112,7 @@ def exercise(browser):
     expect(a.locator(XYZ + "x_values textarea")).not_to_be_visible()
     dropdown(a, SCRIPT, "None")
     a.locator("#reforge_preset_edit_btn").click()
-    a.locator("#reforge_preset_save_name textarea").fill("Disabled")
+    a.locator("#reforge_preset_save_name").get_by_role("textbox").fill("Disabled")
     a.locator("#reforge_preset_save").click()
     expect(a.locator("#reforge_preset_status")).to_contain_text("Saved 'Disabled'")
     off = preset("Disabled")["tabs"]["txt2img"]
@@ -132,7 +132,7 @@ def exercise(browser):
 
     tab(a, re.compile("^txt2(media|img)$", re.I))
     a.locator("#reforge_preset_edit_btn").click()
-    name = a.locator("#reforge_preset_inline_name textarea")
+    name = a.locator("#reforge_preset_inline_name").get_by_role("textbox")
     expect(name).to_have_value("Portrait")
     name.fill("Inline copy")
     a.locator("#reforge_preset_inline_save").click()
@@ -176,6 +176,7 @@ def without_adetailer(browser):
     check_plot(page)
     tab(page, "Presets")
     dropdown(page, "#presets_editor_select", "Portrait")
+    page.get_by_text("Preset JSON", exact=True).click()
     expect(page.locator("#presets_editor_json textarea")).to_have_value(re.compile("fixture.pt"))
     capture(page)
     save(page, "Recovered")
