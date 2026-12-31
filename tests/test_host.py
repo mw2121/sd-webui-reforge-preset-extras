@@ -125,10 +125,11 @@ class NativeEvents(unittest.TestCase):
     def bind(self):
         self.host.bind_demo(self.demo, NS(component_dict={}, text_settings=None), load_hooks=[])
 
-    def capture(self, tab, old=None, sizes="1216x832,"):
+    def capture(self, tab, old=None, sizes="1216x832,", extra=None):
         event = getattr(self.host.editor, "capture_" + {"txt2img": "t2i", "img2img": "i2i",
                                                        "video": "vid"}[tab] + "_btn").event
         values = {self.host.tabs[tab]["width"]: 832}
+        values.update(extra or {})
         if tab in self.runners:
             runner = self.runners[tab]
             values[runner.inputs[0]] = 1
@@ -273,6 +274,29 @@ class NativeEvents(unittest.TestCase):
         self.assertFalse(self.warnings)
         cleanup()
         self.assertIs(h.bind_demo, foreign)
+
+    def test_both_capture_paths_keep_detector_passes_beyond_max_tabs(self):
+        h, e = self.host, self.host.editor
+        face = {"ad_model": "face.pt", "ad_prompt": "new"}
+        detector = NS(components={"enabled": self.widget()},
+                      capture=lambda values: {"enabled": True, "tabs": [face]})
+        with patch.object(bridge.adetailer, "discover", side_effect=[detector, None]):
+            self.bind()
+        for quick, enabled in ((True, True), (False, False)):
+            with self.subTest(quick=quick, enabled=enabled):
+                hand = {"ad_model": "hand.pt", "ad_prompt": "keep", "ad_tab_enable": enabled}
+                prev = {"enabled": True, "tabs": [dict(face, ad_prompt="old"), hand]}
+                data = {"version": 1, "tabs": {"txt2img": {"adetailer": prev}}}
+                h.upsert_preset("P", {KEY: data})
+                if quick:
+                    self.quick_save()
+                else:
+                    selected = e.select.event.run("P")
+                    draft = self.capture("txt2img", selected[-3], extra={detector.components["enabled"]: True})
+                    values = h._field_values(draft[:len(e.form_fields)])
+                    e.save_btn.event.run("P", selected[-1], "", *values)
+                restored = h.get_preset("P")[KEY]["tabs"]["txt2img"]["adetailer"]
+                self.assertEqual(restored["tabs"], [face, hand])
 
     def test_native_apply_and_quick_capture(self):
         self.bind()

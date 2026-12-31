@@ -32,8 +32,15 @@ def combine(previous, tab, captured):
     for name, value in captured.items():
         if value is None:  # The user switched to an unrelated script.
             current.pop(name, None)
-        else:
-            current[name] = deepcopy(value)
+            continue
+        updated = deepcopy(value)
+        if name == "adetailer" and isinstance(current.get(name), dict):
+            # Max Tabs hides passes without removing them from the saved profile.
+            saved = current[name].get("tabs")
+            visible = updated.get("tabs")
+            if isinstance(saved, list) and isinstance(visible, list):
+                visible.extend(saved[len(visible):])
+        current[name] = updated
     return data
 
 
