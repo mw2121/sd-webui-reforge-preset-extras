@@ -78,10 +78,17 @@ def exercise(browser):
     a, b = session(browser), session(browser)
     check_bindings(a)
     enabled = a.locator(AD + "ad_main_accordion-visible-checkbox")
+    # In reForge the visible checkbox can enable a pass without expanding its panel.
     enabled.check()
+    header = a.locator(AD + "ad_main_accordion > .label-wrap")
+    if "open" not in header.get_attribute("class").split():
+        header.click()
+    expect(enabled).to_be_checked()
     dropdown(a, AD + "ad_model", "fixture.pt")
     a.locator(AD + "ad_prompt textarea").fill(PROMPT)
     dropdown(a, SCRIPT, "X/Y/Z plot")
+    dropdown(a, XYZ + "x_type", "Sampler")
+    expect(a.locator(XYZ + "x_values textarea")).not_to_be_visible()
     dropdown(a, XYZ + "x_type", "Size")
     a.locator(XYZ + "x_values textarea").fill(SIZES)
     capture(a)
@@ -114,6 +121,8 @@ def exercise(browser):
     dropdown(a, "#reforge_preset_select", "Portrait")
     check_plot(a)
     expect(enabled).to_be_checked()
+    if "open" not in header.get_attribute("class").split():
+        header.click()
     expect(a.locator(AD + "ad_prompt textarea")).to_have_value(PROMPT)
     expect(a.locator(AD + "ad_model input[role=combobox]")).to_have_value("fixture.pt")
     tab(a, "CI probe")
