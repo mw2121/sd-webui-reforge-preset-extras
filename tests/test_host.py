@@ -213,6 +213,17 @@ class NativeEvents(unittest.TestCase):
             self.assertEqual(mapped[self.runners["txt2img"].inputs[0]]["value"], "X/Y/Z plot")
             self.assertNotIn("value", mapped[self.runners["img2img"].inputs[0]])
 
+    def test_size_text_precedes_the_axis_change_that_reads_it(self):
+        self.bind()
+        events = [f for f in self.demo.fns.values() if getattr(f.fn, "__name__", "") == "run_step3"]
+        self.assertTrue(events)
+        for event in events:
+            for runner in self.runners.values():
+                fields = runner.script("X/Y/Z plot").infotext_fields
+                axis, text = fields[0][0], fields[1][0]
+                self.assertLess(event.outputs.index(text), event.outputs.index(axis))
+                self.assertLess(event.outputs.index(text), event.outputs.index(runner.inputs[0]))
+
     def test_incompatible_shape_does_not_half_patch(self):
         e = self.host.editor
         fields = list(e.form_fields)

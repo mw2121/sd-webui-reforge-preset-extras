@@ -11,6 +11,8 @@ The runtime entry point is `scripts/reforge_preset_extras_ui.py`. reForge adds t
 5. **Apply.** Project validated values only in the final control phase, when the host supplies current prompts. Quick Save’s cross-tab synchronization and model selection skip this step. A script-only preset can target a tab even if reForge returns no native update for it. Gradio 6.33 accepts value updates on State. The ADetailer adapter also restores the per-pass dictionary used at generation time.
 6. **Unload.** A full UI reload constructs fresh widgets. Cleanup restores a wrapped function only if our replacement is still installed. Use a full restart after editing Python. Script-body-only reload does not rebuild the UI or refresh all imported modules.
 
+Keep the X values textbox ahead of X type and Script in the registered controls. Gradio can dispatch the axis change while it processes the other outputs. The native axis handler echoes the textbox value, so emitting the type first can replace a saved Size list with old or blank text. The browser test exercises this by switching from Sampler to None before applying Size.
+
 ## JSON contract
 
 An example inside a single preset entry follows. The visible generation defaults stay in native keys. The extension only claims `preset_extras`.

@@ -73,5 +73,6 @@ def discover(runner):
                   if name in names}
     if not runner.inputs or components.keys() != set(names.values()):
         raise ValueError("Incomplete reForge X/Y/Z plot controls.")
-    components["script"] = runner.inputs[0]
-    return SizePlot(components)
+    # Gradio dispatches a hidden axis's change event as it walks the outputs.
+    # reForge then echoes the textbox into itself, so publish its new value first.
+    return SizePlot({"x_values": components["x_values"], **components, "script": runner.inputs[0]})
